@@ -1,47 +1,97 @@
 import type { DashboardOverview, Event, ReviewQueueRecord, Submission } from "@/types/payproof";
-import { mockEventSummaries, mockExtractions, mockFlags, mockReviewTimes, mockSubmissions } from "@/lib/mock/dashboard";
-import { createMockReviewQueue } from "@/lib/mock/review-queue";
+import { createClient } from "@/lib/supabase/client";
+import {
+  fetchDashboardOverview,
+  mapEventRow,
+  type EventRow,
+} from "@/lib/dashboard-overview";
+import {
+  mapReviewQueueRow,
+  mapSubmissionRow,
+  type SubmissionRow,
+  type SubmissionWithDetailsRow,
+} from "@/lib/review-record";
 
 export type CreateEventInput = Pick<Event, "name" | "slug" | "amountPaise" | "upiId" | "payeeName" | "deadline">;
 
-export type SubmitRegistrationInput = Pick<Submission, "eventId" | "participantName" | "email" | "rollNo"> & { screenshotName: string; screenshotSize: number };
-
-let reviewQueueState: ReviewQueueRecord[] = createMockReviewQueue();
+export type SubmitRegistrationInput = Pick<Submission, "eventId" | "participantName" | "email" | "rollNo"> & { screenshotName: string; screenshotSize: number; screenshotFile?: File };
 
 export async function getEvent(eventId: string): Promise<Event | null> {
-  // TODO(Pratham): read this event from Supabase.
-  return mockEventSummaries.find(({ event }) => event.id === eventId)?.event ?? null;
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select("*")
+    .eq("id", eventId)
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === "22P02" || error.code === "PGRST116") return null;
+    throw new Error(error.message);
+  }
+
+  return data ? mapEventRow(data as EventRow) : null;
 }
 
 export async function getReviewQueue(eventId: string): Promise<ReviewQueueRecord[]> {
-  // TODO(Pratham): join submissions, extractions, and flags from Supabase.
-  return reviewQueueState.filter(({ submission }) => submission.eventId === eventId).map((item) => ({ ...item }));
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("submissions")
+    .select("*, extractions(*), flags(*)")
+    .eq("event_id", eventId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+
+  const rows = (data ?? []) as SubmissionWithDetailsRow[];
+
+  return Promise.all(
+    rows.map(async (row) => {
+      let signedScreenshotUrl: string | null = null;
+      if (row.screenshot_url) {
+        const { data: signedData } = await supabase.storage
+          .from("payment-screenshots")
+          .createSignedUrl(row.screenshot_url, 3600);
+        signedScreenshotUrl = signedData?.signedUrl ?? null;
+      }
+      return mapReviewQueueRow(row, signedScreenshotUrl);
+    })
+  );
 }
 
 export async function reviewSubmission(id: string, status: "approved" | "rejected"): Promise<ReviewQueueRecord> {
-  // TODO(Pratham): PATCH /api/submissions/[id].
-  await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
-  const item = reviewQueueState.find(({ submission }) => submission.id === id);
-  if (!item) throw new Error("Submission not found");
-  const updated = { ...item, submission: { ...item.submission, status } };
-  reviewQueueState = reviewQueueState.map((row) => row.submission.id === id ? updated : row);
-  return { ...updated };
+  const response = await fetch(`/api/submissions/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | (ReviewQueueRecord & { error?: string })
+    | { error?: string }
+    | null;
+
+  if (!response.ok) {
+    throw new Error(payload?.error || "Failed to update submission.");
+  }
+
+  return payload as ReviewQueueRecord;
 }
 
 export async function getApprovedReviewQueue(eventId: string): Promise<ReviewQueueRecord[]> {
-  // TODO(Pratham): use the server export endpoint for larger exports.
-  return reviewQueueState.filter(({ submission }) => submission.eventId === eventId && submission.status === "approved").map((item) => ({ ...item }));
+  const queue = await getReviewQueue(eventId);
+  return queue.filter(({ submission }) => submission.status === "approved");
 }
 
 export async function getPublicEventBySlug(slug: string): Promise<Event | null> {
-  // TODO(Pratham): read the public event by slug from Supabase.
-  const events = mockEventSummaries.map(({ event }) => event);
-  if (slug === "closed-workshop") {
-    const sample = events.find((event) => event.slug === "acm-web-dev");
-    return sample ? { ...sample, id: "closed-workshop", slug, name: "Past Web Dev Workshop", deadline: "2026-12-01" } : null;
-  }
-  const event = events.find((item) => item.slug === slug);
-  return event ? { ...event, upiId: "acmclub@okhdfcbank" } : null;
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select("*")
+    .eq("slug", slug)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  return data ? mapEventRow(data as EventRow) : null;
 }
 
 export function isPublicEventClosed(deadline: string): boolean {
@@ -49,69 +99,93 @@ export function isPublicEventClosed(deadline: string): boolean {
 }
 
 export async function submitRegistration(input: SubmitRegistrationInput): Promise<Submission> {
-  // TODO(Pratham): POST /api/submissions with screenshot upload at the handler.
-  await new Promise<void>((resolve) => window.setTimeout(resolve, 650));
-  return {
-    id: `submission-${Date.now()}`,
-    eventId: input.eventId,
-    participantName: input.participantName,
-    email: input.email,
-    rollNo: input.rollNo,
-    screenshotUrl: null,
-    imageHash: null,
-    status: "pending",
-    createdAt: new Date().toISOString(),
-  };
+  if (!input.screenshotFile) {
+    throw new Error("Please upload your payment screenshot.");
+  }
+
+  const formData = new FormData();
+  formData.append("eventId", input.eventId);
+  formData.append("participantName", input.participantName);
+  formData.append("email", input.email);
+  formData.append("rollNo", input.rollNo);
+  formData.append("screenshot", input.screenshotFile);
+
+  const response = await fetch("/api/submissions", {
+    method: "POST",
+    body: formData,
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | (Submission & { error?: string })
+    | { error?: string }
+    | null;
+
+  if (!response.ok) {
+    throw new Error(payload?.error || "Failed to submit registration.");
+  }
+
+  return payload as Submission;
 }
 
 export async function createEvent(input: CreateEventInput): Promise<Event> {
-  // TODO(Pratham): insert the event into the Supabase events table.
-  await new Promise<void>((resolve) => window.setTimeout(resolve, 450));
-  return {
-    ...input,
-    id: `event-${input.slug}-${Date.now()}`,
-    organiserId: "org-acm",
-    createdAt: new Date().toISOString(),
-  };
+  const supabase = createClient();
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError || !user) {
+    throw new Error("You must be logged in to create an event.");
+  }
+
+  const { data, error } = await supabase
+    .from("events")
+    .insert({
+      organiser_id: user.id,
+      name: input.name,
+      slug: input.slug,
+      amount_paise: input.amountPaise,
+      upi_id: input.upiId,
+      payee_name: input.payeeName,
+      deadline: input.deadline,
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    if (error.code === "23505" || /duplicate|unique/i.test(error.message)) {
+      throw new Error("This registration link slug is already taken. Try another.");
+    }
+    throw new Error(error.message);
+  }
+
+  return mapEventRow(data as EventRow);
 }
 
 export async function getDashboardOverview(): Promise<DashboardOverview> {
-  // TODO(Pratham): replace this mock read with Supabase event aggregates and submission queries.
-  const events = mockEventSummaries.map((summary) => ({
-    ...summary,
-    collectedPaise: summary.approved * summary.event.amountPaise,
-  }));
-  const eventById = new Map(events.map(({ event }) => [event.id, event]));
-  const submissionById = new Map(mockSubmissions.map((submission) => [submission.id, submission]));
-  const extractionById = new Map(mockExtractions.map((extraction) => [extraction.submissionId, extraction]));
-  const flagsBySubmission = new Map(mockFlags.map((flag) => [flag.submissionId, flag]));
-  const reviewItems = Object.entries(mockReviewTimes).flatMap(([submissionId, timeAgo]) => {
-    const submission = submissionById.get(submissionId);
-    const extraction = extractionById.get(submissionId);
-    const flag = flagsBySubmission.get(submissionId);
-    const event = submission ? eventById.get(submission.eventId) : undefined;
-    return submission && extraction && flag && event ? [{ submission, extraction, flag, event, timeAgo }] : [];
-  });
-
-  return {
-    stats: {
-      registrations: events.reduce((sum, item) => sum + item.registrations, 0),
-      approved: events.reduce((sum, item) => sum + item.approved, 0),
-      flagged: events.reduce((sum, item) => sum + item.flagged, 0),
-      collectedPaise: events.reduce((sum, item) => sum + item.collectedPaise, 0),
-      newThisWeek: events.reduce((sum, item) => sum + item.newThisWeek, 0),
-    },
-    events,
-    reviewItems,
-  };
+  return fetchDashboardOverview(createClient());
 }
 
 export async function getEvents(): Promise<Event[]> {
-  // TODO(Pratham): replace with the organiser's Supabase events query.
-  return mockEventSummaries.map(({ event }) => event);
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("events")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => mapEventRow(row as EventRow));
 }
 
 export async function getSubmissions(eventId: string): Promise<Submission[]> {
-  // TODO(Pratham): replace with the selected event's Supabase submissions query.
-  return mockSubmissions.filter((submission) => submission.eventId === eventId);
+  const supabase = createClient();
+
+  const { data, error } = await supabase
+    .from("submissions")
+    .select("*")
+    .eq("event_id", eventId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as SubmissionRow[]).map((row) => mapSubmissionRow(row));
 }

@@ -78,8 +78,13 @@ export function RegistrationForm({ event }: { event: Event }) {
     if (Object.keys(nextErrors).length || !file) return;
     setSubmitting(true);
     try {
-      await submitRegistration({ eventId: event.id, participantName: name.trim(), rollNo: rollNo.trim(), email: email.trim(), screenshotName: file.name, screenshotSize: file.size });
+      await submitRegistration({ eventId: event.id, participantName: name.trim(), rollNo: rollNo.trim(), email: email.trim(), screenshotName: file.name, screenshotSize: file.size, screenshotFile: file });
       setSubmitted(true);
+    } catch (error) {
+      setErrors((current) => ({
+        ...current,
+        screenshot: error instanceof Error ? error.message : "Could not submit registration. Please try again.",
+      }));
     } finally {
       setSubmitting(false);
     }

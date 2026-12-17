@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useMemo, useState } from "react";
 import { Check, Download, Search, TriangleAlert, X } from "lucide-react";
 import type { Event, ReviewQueueRecord, Submission } from "@/types/payproof";
-import { getApprovedReviewQueue, reviewSubmission } from "@/lib/data";
+import { reviewSubmission } from "@/lib/data";
 import { FlagBadge, FlagTypeIcon, flagPresentation } from "@/components/dashboard/flag-badge";
 
 type QueueFilter = "flagged" | "all" | "pending" | "approved";
@@ -18,11 +18,6 @@ function rupees(paise: number | null) {
 function formatPaidAt(value: string | null) {
   if (!value) return "Payment time unavailable";
   return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(new Date(value));
-}
-
-function csvCell(value: string | number) {
-  const text = String(value);
-  return `"${text.replaceAll('"', '""')}"`;
 }
 
 function explanation(item: ReviewQueueRecord) {
@@ -77,18 +72,23 @@ export function ReviewQueue({ event, initialRecords }: { event: Event; initialRe
   }
 
   async function exportCsv() {
-    const approved = await getApprovedReviewQueue(event.id);
-    const rows = [
-      ["name", "roll_no", "email", "amount_rupees", "utr", "app", "status"],
-      ...approved.map(({ submission, extraction, appLabel }) => [submission.participantName, submission.rollNo, submission.email, ((extraction.amountPaise ?? event.amountPaise) / 100).toFixed(2), extraction.utr ?? "", appLabel, submission.status]),
-    ];
-    const blob = new Blob([rows.map((row) => row.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${event.slug}-approved.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    setActionError("");
+    try {
+      const response = await fetch(`/api/events/${event.id}/export`);
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error || "Could not export CSV. Please try again.");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${event.slug}-approved.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not export CSV. Please try again.");
+    }
   }
 
   async function decide(status: Extract<Submission["status"], "approved" | "rejected">) {

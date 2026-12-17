@@ -35,13 +35,13 @@ export type Extraction = {
 export type Flag = {
   submissionId: string;
   type:
-    | "duplicate_utr"
-    | "reused_image"
-    | "amount_mismatch"
-    | "wrong_payee"
-    | "missing_utr"
-    | "old_payment"
-    | "low_confidence";
+  | "duplicate_utr"
+  | "reused_image"
+  | "amount_mismatch"
+  | "wrong_payee"
+  | "missing_utr"
+  | "old_payment"
+  | "low_confidence";
   detail: string;
 };
 

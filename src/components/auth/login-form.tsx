@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, type FormEvent, type ChangeEvent } from "react";
+import { useState, type FormEvent, type ChangeEvent, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { LoaderCircle } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 type FieldErrors = { email?: string; password?: string };
 type LoginMethod = "email" | "google" | null;
+type AuthMode = "signin" | "signup";
 
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
@@ -26,27 +28,96 @@ export function LoginForm() {
   const [password, setPassword] = useState("payproof1!");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [loadingMethod, setLoadingMethod] = useState<LoginMethod>(null);
+  const [mode, setMode] = useState<AuthMode>("signin");
+  const [signupNotice, setSignupNotice] = useState<string | null>(null);
+
+  const isLoading = loadingMethod !== null;
 
   function handleEmailChange(event: ChangeEvent<HTMLInputElement>) {
     setEmail(event.target.value);
     setErrors((current) => ({ ...current, email: undefined }));
+    setSignupNotice(null);
   }
 
   function handlePasswordChange(event: ChangeEvent<HTMLInputElement>) {
     setPassword(event.target.value);
     setErrors((current) => ({ ...current, password: undefined }));
+    setSignupNotice(null);
   }
 
-  function finishMockLogin(method: Exclude<LoginMethod, null>) {
-    setLoadingMethod(method);
-    window.setTimeout(() => {
-      if (method === "email") {
-        // TODO(Pratham): replace with Supabase Auth sign-in.
+  function handleToggleMode(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    if (isLoading) return;
+    setMode((current) => (current === "signin" ? "signup" : "signin"));
+    setErrors({});
+    setSignupNotice(null);
+  }
+
+  async function handleEmailAuth() {
+    setLoadingMethod("email");
+    setSignupNotice(null);
+    const supabase = createClient();
+
+    try {
+      if (mode === "signin") {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+        if (error) {
+          setErrors({ password: error.message });
+          setLoadingMethod(null);
+          return;
+        }
+
+        router.push("/dashboard");
+        router.refresh();
       } else {
-        // TODO(Pratham): replace with Supabase Google OAuth.
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        });
+
+        if (error) {
+          setErrors({ password: error.message });
+          setLoadingMethod(null);
+          return;
+        }
+
+        if (data.session) {
+          router.push("/dashboard");
+          router.refresh();
+          return;
+        }
+
+        setSignupNotice("Check your email to confirm your organiser account.");
+        setLoadingMethod(null);
       }
-      router.push("/dashboard");
-    }, 650);
+    } catch {
+      setErrors({ password: "Unable to authenticate right now. Please try again." });
+      setLoadingMethod(null);
+    }
+  }
+
+  async function handleGoogleAuth() {
+    setLoadingMethod("google");
+    setErrors({});
+    setSignupNotice(null);
+    const supabase = createClient();
+
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
+      });
+
+      if (error) {
+        setErrors({ password: error.message });
+        setLoadingMethod(null);
+      }
+    } catch {
+      setErrors({ password: "Unable to start Google sign-in. Please try again." });
+      setLoadingMethod(null);
+    }
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -57,16 +128,14 @@ export function LoginForm() {
     if (!password.trim()) nextErrors.password = "Enter your password.";
 
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length === 0) finishMockLogin("email");
+    if (Object.keys(nextErrors).length === 0) void handleEmailAuth();
   }
-
-  const isLoading = loadingMethod !== null;
 
   return (
     <div className="login-form-wrap">
       <header className="login-heading">
-        <h2>Welcome back</h2>
-        <p>Log in to your organiser account.</p>
+        <h2>{mode === "signin" ? "Welcome back" : "Create account"}</h2>
+        <p>{mode === "signin" ? "Log in to your organiser account." : "Sign up for your organiser account."}</p>
       </header>
 
       <form className="organiser-form" onSubmit={handleSubmit} noValidate>
@@ -95,7 +164,7 @@ export function LoginForm() {
             id="password"
             name="password"
             type="password"
-            autoComplete="current-password"
+            autoComplete={mode === "signin" ? "current-password" : "new-password"}
             value={password}
             onChange={handlePasswordChange}
             aria-invalid={Boolean(errors.password)}
@@ -106,17 +175,34 @@ export function LoginForm() {
         </div>
 
         <button className="login-submit" type="submit" disabled={isLoading}>
-          {loadingMethod === "email" ? <><LoaderCircle className="loading-icon" size={17} aria-hidden="true" />Logging in…</> : "Log in"}
+          {loadingMethod === "email" ? (
+            <>
+              <LoaderCircle className="loading-icon" size={17} aria-hidden="true" />
+              {mode === "signin" ? "Logging in…" : "Creating account…"}
+            </>
+          ) : mode === "signin" ? (
+            "Log in"
+          ) : (
+            "Create account"
+          )}
         </button>
       </form>
 
+      {signupNotice && <p className="student-note" role="status">{signupNotice}</p>}
+
       <div className="login-divider" aria-label="or"><span /> <span className="divider-label">or</span> <span /></div>
 
-      <button className="google-button" type="button" disabled={isLoading} onClick={() => finishMockLogin("google")}>
+      <button className="google-button" type="button" disabled={isLoading} onClick={() => void handleGoogleAuth()}>
         {loadingMethod === "google" ? <><LoaderCircle className="loading-icon" size={17} aria-hidden="true" />Connecting…</> : <><GoogleMark />Continue with Google</>}
       </button>
 
-      <p className="signup-prompt">New to PayProof? <a href="#create-account">Create an organiser account</a></p>
+      <p className="signup-prompt">
+        {mode === "signin" ? (
+          <>New to PayProof? <a href="#create-account" onClick={handleToggleMode}>Create an organiser account</a></>
+        ) : (
+          <>Already have an organiser account? <a href="#login" onClick={handleToggleMode}>Log in</a></>
+        )}
+      </p>
       <p className="student-note">Students registering for an event don&apos;t need an account.</p>
     </div>
   );

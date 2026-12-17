@@ -4,7 +4,9 @@ import { Plus } from "lucide-react";
 import { EventCard } from "@/components/dashboard/event-card";
 import { NeedsReviewCard } from "@/components/dashboard/needs-review-card";
 import { StatCard } from "@/components/dashboard/stat-card";
-import { getDashboardOverview } from "@/lib/data";
+import { getDashboardOverview } from "@/lib/data.server";
+
+export const instant = false;
 
 export const metadata: Metadata = {
   title: "Events · PayProof",

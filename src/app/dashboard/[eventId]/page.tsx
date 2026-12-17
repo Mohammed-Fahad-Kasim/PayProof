@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { ReviewQueue } from "@/components/dashboard/review-queue";
-import { getEvent, getReviewQueue } from "@/lib/data";
+import { getEvent, getReviewQueue } from "@/lib/data.server";
 
 export const instant = false;
 

@@ -112,12 +112,19 @@ export function CreateEventForm() {
       amountPaise: Number(fields.fee) * 100,
       upiId: fields.upiId.trim(),
       payeeName: fields.payeeName.trim(),
-              deadline: parseDeadline(fields.deadline)?.toISOString() ?? "",
+      deadline: parseDeadline(fields.deadline)?.toISOString() ?? "",
     };
-    // TODO(Pratham): insert into Supabase events table via the data-access layer.
-    const eventResult = await createEvent(input);
-    setCreatedEvent(eventResult);
-    setIsSubmitting(false);
+    try {
+      const eventResult = await createEvent(input);
+      setCreatedEvent(eventResult);
+    } catch (error) {
+      setErrors((current) => ({
+        ...current,
+        slug: error instanceof Error ? error.message : "Could not create event. Please try again.",
+      }));
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   const shareSlug = createdEvent?.slug ?? fields.slug;

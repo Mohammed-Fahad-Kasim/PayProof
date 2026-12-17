@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Sidebar } from "@/components/dashboard/sidebar";
-import { getDashboardOverview } from "@/lib/data";
+import { getDashboardOverview } from "@/lib/data.server";
+
+export const instant = false;
 
 export default async function DashboardLayout({ children, params }: { children: ReactNode; params: Promise<{ eventId?: string }> }) {
   const { eventId } = await params;
