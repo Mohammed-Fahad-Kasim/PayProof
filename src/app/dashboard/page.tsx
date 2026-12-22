@@ -22,6 +22,8 @@ export default async function EventsPage() {
   const approvalRate = overview.stats.registrations === 0
     ? 0
     : Math.round((overview.stats.approved / overview.stats.registrations) * 100);
+  const primaryEventId =
+    [...overview.events].sort((a, b) => b.flagged - a.flagged)[0]?.event.id ?? null;
 
   return (
     <div className="events-page">
@@ -48,16 +50,37 @@ export default async function EventsPage() {
         <StatCard
           label="Collected"
           value={formatRupees(overview.stats.collectedPaise)}
-          note={`Across ${overview.events.length} active events`}
+          note={`Across ${overview.events.length} active ${overview.events.length === 1 ? "event" : "events"}`}
         />
       </section>
 
-      <section className="event-list" aria-label="Your events">
-        {overview.events.map((item) => <EventCard item={item} key={item.event.id} />)}
-      </section>
+      {overview.events.length === 0 ? (
+        <section className="needs-review-card" style={{ textAlign: "center", padding: "2.5rem 1.5rem" }}>
+          <h2 style={{ marginBottom: "0.5rem" }}>No events yet</h2>
+          <p style={{ marginBottom: "1.25rem", opacity: 0.75 }}>
+            Create your first event to get a shareable UPI payment and registration link.
+          </p>
+          <Link className="new-event-button" href="/dashboard/events/new" style={{ display: "inline-flex" }}>
+            <Plus size={17} strokeWidth={2.4} aria-hidden="true" />
+            Create your first event
+          </Link>
+        </section>
+      ) : (
+        <>
+          <section className="event-list" aria-label="Your events">
+            {overview.events.map((item) => (
+              <EventCard
+                item={item}
+                isPrimary={item.event.id === primaryEventId}
+                key={item.event.id}
+              />
+            ))}
+          </section>
 
-      <NeedsReviewCard items={overview.reviewItems} />
-      <p className="dashboard-tip">Tip: flagged submissions are sorted first in the review queue, so a full event usually takes under 10 minutes to clear.</p>
+          <NeedsReviewCard items={overview.reviewItems} />
+          <p className="dashboard-tip">Tip: flagged submissions are sorted first in the review queue, so a full event usually takes under 10 minutes to clear.</p>
+        </>
+      )}
     </div>
   );
 }

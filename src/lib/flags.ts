@@ -17,6 +17,7 @@ export type EvaluateSubmissionFlagParams = {
   };
   imageHash: string;
   existingUtrMatch: boolean;
+  existingUtrDetail?: string | null;
   existingImageMatch: { submissionId: string; distance: number } | null;
 };
 
@@ -27,19 +28,45 @@ function formatRupees(paise: number): string {
   return `₹${Number.isInteger(rupees) ? rupees : rupees.toFixed(2)}`;
 }
 
-function normalizeText(value: string): string {
+export function normalizePayeeText(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+export function doesPayeeMatch(
+  payeeText: string | null | undefined,
+  event: { payeeName: string; upiId: string }
+): boolean {
+  if (!payeeText) return false;
+  const normalizedPayee = normalizePayeeText(payeeText);
+  if (!normalizedPayee) return false;
+
+  const upiHandle = event.upiId.split("@")[0] ?? "";
+  const targets = [
+    normalizePayeeText(event.payeeName),
+    normalizePayeeText(event.upiId),
+    normalizePayeeText(upiHandle),
+  ].filter((target) => target.length > 0);
+
+  if (targets.length === 0) return true;
+
+  return targets.some(
+    (target) =>
+      normalizedPayee.includes(target) ||
+      (normalizedPayee.length >= 3 && target.includes(normalizedPayee))
+  );
 }
 
 export function evaluateSubmissionFlag(
   params: EvaluateSubmissionFlagParams
 ): { type: Flag["type"]; detail: string } | null {
-  const { event, extraction, existingUtrMatch, existingImageMatch } = params;
+  const { event, extraction, existingUtrMatch, existingUtrDetail, existingImageMatch } = params;
 
   if (extraction.utr && existingUtrMatch) {
     return {
       type: "duplicate_utr",
-      detail: `UTR ${extraction.utr} was already used in another submission.`,
+      detail:
+        existingUtrDetail ||
+        `UTR ${extraction.utr} was already used in another submission.`,
     };
   }
 
@@ -58,29 +85,16 @@ export function evaluateSubmissionFlag(
   }
 
   if (extraction.payeeText) {
-    const normalizedPayee = normalizeText(extraction.payeeText);
-    if (normalizedPayee) {
-      const upiHandle = event.upi_id.split("@")[0] ?? "";
-      const targets = [
-        normalizeText(event.payee_name),
-        normalizeText(event.upi_id),
-        normalizeText(upiHandle),
-      ].filter((target) => target.length > 0);
+    const matchesExpectedPayee = doesPayeeMatch(extraction.payeeText, {
+      payeeName: event.payee_name,
+      upiId: event.upi_id,
+    });
 
-      const matchesExpectedPayee =
-        targets.length === 0 ||
-        targets.some(
-          (target) =>
-            normalizedPayee.includes(target) ||
-            (normalizedPayee.length >= 3 && target.includes(normalizedPayee))
-        );
-
-      if (!matchesExpectedPayee) {
-        return {
-          type: "wrong_payee",
-          detail: `Paid to "${extraction.payeeText}" instead of "${event.payee_name}".`,
-        };
-      }
+    if (!matchesExpectedPayee) {
+      return {
+        type: "wrong_payee",
+        detail: `Paid to "${extraction.payeeText}" instead of "${event.payee_name}".`,
+      };
     }
   }
 

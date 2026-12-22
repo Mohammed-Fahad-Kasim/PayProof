@@ -95,7 +95,13 @@ export async function getPublicEventBySlug(slug: string): Promise<Event | null> 
 }
 
 export function isPublicEventClosed(deadline: string): boolean {
-  return new Date(`${deadline}T23:59:59`).getTime() < Date.now();
+  const trimmed = deadline.trim();
+  if (!trimmed) return false;
+  const parsed = trimmed.includes("T")
+    ? new Date(trimmed)
+    : new Date(`${trimmed}T23:59:59+05:30`);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return parsed.getTime() < Date.now();
 }
 
 export async function submitRegistration(input: SubmitRegistrationInput): Promise<Submission> {
@@ -160,6 +166,39 @@ export async function createEvent(input: CreateEventInput): Promise<Event> {
   }
 
   return mapEventRow(data as EventRow);
+}
+
+export async function updateEvent(
+  eventId: string,
+  input: Partial<Pick<Event, "name" | "amountPaise" | "upiId" | "payeeName" | "deadline">>
+): Promise<Event> {
+  const response = await fetch(`/api/events/${eventId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | (Event & { error?: string })
+    | { error?: string }
+    | null;
+
+  if (!response.ok) {
+    throw new Error(payload?.error || "Failed to update event.");
+  }
+
+  return payload as Event;
+}
+
+export async function deleteEvent(eventId: string): Promise<void> {
+  const response = await fetch(`/api/events/${eventId}`, {
+    method: "DELETE",
+  });
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(payload?.error || "Failed to delete event.");
+  }
 }
 
 export async function getDashboardOverview(): Promise<DashboardOverview> {

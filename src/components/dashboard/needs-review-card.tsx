@@ -18,7 +18,11 @@ function flagLabel(type: DashboardReviewItem["flag"]["type"]) {
 }
 
 export function NeedsReviewCard({ items }: NeedsReviewCardProps) {
-  const firstEventId = items[0]?.event.id ?? "acm-web-dev";
+  if (items.length === 0) {
+    return null;
+  }
+
+  const firstEventId = items[0].event.id;
 
   return (
     <section className="needs-review-card" aria-labelledby="needs-review-title">

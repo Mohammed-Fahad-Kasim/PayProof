@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isPublicEventClosed } from "@/lib/data";
+import { extractPaymentFromScreenshot } from "@/lib/extract-payment";
 import { evaluateSubmissionFlag } from "@/lib/flags";
 import { computeDHash, hammingDistanceHex } from "@/lib/image-hash";
 import type { Submission } from "@/types/payproof";
@@ -82,10 +83,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Event not found." }, { status: 404 });
   }
 
-  const normalizedDeadline = eventRow.deadline.includes("T")
-    ? eventRow.deadline.slice(0, 10)
-    : eventRow.deadline;
-  if (isPublicEventClosed(normalizedDeadline)) {
+  if (isPublicEventClosed(eventRow.deadline)) {
     return NextResponse.json(
       { error: "Registrations for this event are closed." },
       { status: 400 }
@@ -143,21 +141,24 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: extractionRow } = await supabase
-    .from("extractions")
-    .select("utr, amount_paise, payee_text, paid_at, confidence")
-    .eq("submission_id", submissionId)
-    .maybeSingle();
+  const extraction = await extractPaymentFromScreenshot(buffer, screenshotValue.type);
 
-  const extraction = {
-    utr: extractionRow?.utr ?? null,
-    amountPaise: extractionRow?.amount_paise ?? null,
-    payeeText: extractionRow?.payee_text ?? null,
-    paidAt: extractionRow?.paid_at ?? null,
-    confidence: typeof extractionRow?.confidence === "number" ? extractionRow.confidence : 0,
-  };
+  const { error: extractionInsertError } = await supabase.from("extractions").insert({
+    submission_id: submissionId,
+    utr: extraction.utr,
+    amount_paise: extraction.amountPaise,
+    payee_text: extraction.payeeText,
+    paid_at: extraction.paidAt,
+    app: extraction.app,
+    confidence: extraction.confidence,
+  });
+
+  if (extractionInsertError) {
+    console.error("Failed to insert payment extraction:", extractionInsertError.message);
+  }
 
   let existingUtrMatch = false;
+  let existingUtrDetail: string | null = null;
   if (extraction.utr) {
     const { data: utrRows } = await supabase
       .from("extractions")
@@ -165,7 +166,28 @@ export async function POST(request: Request) {
       .eq("utr", extraction.utr)
       .neq("submission_id", submissionId)
       .limit(1);
-    existingUtrMatch = Boolean(utrRows && utrRows.length > 0);
+
+    const matchedId = utrRows?.[0]?.submission_id;
+    if (matchedId) {
+      existingUtrMatch = true;
+      const { data: priorSubmission } = await supabase
+        .from("submissions")
+        .select("participant_name, roll_no, created_at")
+        .eq("id", matchedId)
+        .maybeSingle();
+
+      if (priorSubmission) {
+        const submittedAt = new Intl.DateTimeFormat("en-IN", {
+          day: "numeric",
+          month: "short",
+          hour: "numeric",
+          minute: "2-digit",
+          hour12: true,
+          timeZone: "Asia/Kolkata",
+        }).format(new Date(priorSubmission.created_at));
+        existingUtrDetail = `UTR ${extraction.utr} was already submitted by ${priorSubmission.participant_name} (${priorSubmission.roll_no}) at ${submittedAt}. One payment cannot register two students.`;
+      }
+    }
   }
 
   const { data: hashRows } = await supabase
@@ -198,6 +220,7 @@ export async function POST(request: Request) {
     extraction,
     imageHash,
     existingUtrMatch,
+    existingUtrDetail,
     existingImageMatch,
   });
 

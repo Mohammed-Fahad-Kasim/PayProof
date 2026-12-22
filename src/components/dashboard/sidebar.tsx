@@ -13,18 +13,34 @@ type SidebarProps = {
   active: DashboardNavItem;
   reviewCount: number;
   reviewHref: string;
+  organiser: {
+    name: string;
+    subtitle: string;
+    initial: string;
+  };
 };
 
-export function Sidebar({ active, reviewCount, reviewHref }: SidebarProps) {
+export function Sidebar({ active, reviewCount, reviewHref, organiser }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
-  const currentActive: DashboardNavItem = pathname.startsWith("/dashboard/") && !pathname.startsWith("/dashboard/events/") ? "review" : active;
+
+  const currentActive: DashboardNavItem =
+    pathname === "/dashboard/exports"
+      ? "exports"
+      : pathname === "/dashboard/settings"
+        ? "settings"
+        : pathname === "/dashboard" || pathname.startsWith("/dashboard/events/")
+          ? "events"
+          : pathname.startsWith("/dashboard/")
+            ? "review"
+            : active;
+
   const items = [
     { id: "events" as const, label: "Events", href: "/dashboard", Icon: CalendarDays },
     { id: "review" as const, label: "Review queue", href: reviewHref, Icon: ListChecks },
-    { id: "exports" as const, label: "Exports", href: "#", Icon: Download },
-    { id: "settings" as const, label: "Settings", href: "#", Icon: Settings },
+    { id: "exports" as const, label: "Exports", href: "/dashboard/exports", Icon: Download },
+    { id: "settings" as const, label: "Settings", href: "/dashboard/settings", Icon: Settings },
   ];
 
   async function handleSignOut() {
@@ -63,8 +79,8 @@ export function Sidebar({ active, reviewCount, reviewHref }: SidebarProps) {
         </button>
       </nav>
       <div className="organiser-profile">
-        <span className="profile-avatar" aria-hidden="true">F</span>
-        <span className="profile-copy"><strong>Fahad</strong><small>ACM Student Chapter</small></span>
+        <span className="profile-avatar" aria-hidden="true">{organiser.initial}</span>
+        <span className="profile-copy"><strong>{organiser.name}</strong><small>{organiser.subtitle}</small></span>
       </div>
     </aside>
   );

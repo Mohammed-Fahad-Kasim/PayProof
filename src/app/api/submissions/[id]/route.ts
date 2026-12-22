@@ -80,7 +80,7 @@ export async function PATCH(
   if (updatedRow.screenshot_url) {
     const { data: signedData } = await admin.storage
       .from("payment-screenshots")
-      .createSignedUrl(updatedRow.screenshot_url, 3600);
+      .createSignedUrl(updatedRow.screenshot_url, 86400);
     signedScreenshotUrl = signedData?.signedUrl ?? null;
   }
 

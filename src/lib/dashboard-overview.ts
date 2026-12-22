@@ -36,7 +36,7 @@ export function mapEventRow(row: EventRow): Event {
     amountPaise: row.amount_paise,
     upiId: row.upi_id,
     payeeName: row.payee_name,
-    deadline: row.deadline.includes("T") ? row.deadline.slice(0, 10) : row.deadline,
+    deadline: row.deadline,
     createdAt: row.created_at,
   };
 }

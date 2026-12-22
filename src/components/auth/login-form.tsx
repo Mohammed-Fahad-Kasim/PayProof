@@ -6,7 +6,7 @@ import { LoaderCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 type FieldErrors = { email?: string; password?: string };
-type LoginMethod = "email" | "google" | null;
+type LoginMethod = "email" | "google" | "reset" | null;
 type AuthMode = "signin" | "signup";
 
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -24,25 +24,25 @@ function GoogleMark() {
 
 export function LoginForm() {
   const router = useRouter();
-  const [email, setEmail] = useState("fahad@acmclub.in");
-  const [password, setPassword] = useState("payproof1!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [loadingMethod, setLoadingMethod] = useState<LoginMethod>(null);
   const [mode, setMode] = useState<AuthMode>("signin");
-  const [signupNotice, setSignupNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const isLoading = loadingMethod !== null;
 
   function handleEmailChange(event: ChangeEvent<HTMLInputElement>) {
     setEmail(event.target.value);
     setErrors((current) => ({ ...current, email: undefined }));
-    setSignupNotice(null);
+    setNotice(null);
   }
 
   function handlePasswordChange(event: ChangeEvent<HTMLInputElement>) {
     setPassword(event.target.value);
     setErrors((current) => ({ ...current, password: undefined }));
-    setSignupNotice(null);
+    setNotice(null);
   }
 
   function handleToggleMode(event: MouseEvent<HTMLAnchorElement>) {
@@ -50,17 +50,46 @@ export function LoginForm() {
     if (isLoading) return;
     setMode((current) => (current === "signin" ? "signup" : "signin"));
     setErrors({});
-    setSignupNotice(null);
+    setNotice(null);
+  }
+
+  async function handleForgotPassword(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    if (isLoading) return;
+    setNotice(null);
+
+    if (!isEmail(email.trim())) {
+      setErrors({ email: "Enter your account email first to receive a reset link." });
+      return;
+    }
+
+    setErrors({});
+    setLoadingMethod("reset");
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/auth/reset-password`,
+      });
+      if (error) {
+        setErrors({ email: error.message });
+      } else {
+        setNotice("Password reset link sent. Check your email inbox.");
+      }
+    } catch {
+      setErrors({ email: "Could not send password reset email right now." });
+    } finally {
+      setLoadingMethod(null);
+    }
   }
 
   async function handleEmailAuth() {
     setLoadingMethod("email");
-    setSignupNotice(null);
+    setNotice(null);
     const supabase = createClient();
 
     try {
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
 
         if (error) {
           setErrors({ password: error.message });
@@ -72,7 +101,7 @@ export function LoginForm() {
         router.refresh();
       } else {
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: email.trim(),
           password,
           options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
         });
@@ -89,7 +118,7 @@ export function LoginForm() {
           return;
         }
 
-        setSignupNotice("Check your email to confirm your organiser account.");
+        setNotice("Check your email to confirm your organiser account.");
         setLoadingMethod(null);
       }
     } catch {
@@ -101,7 +130,7 @@ export function LoginForm() {
   async function handleGoogleAuth() {
     setLoadingMethod("google");
     setErrors({});
-    setSignupNotice(null);
+    setNotice(null);
     const supabase = createClient();
 
     try {
@@ -124,7 +153,7 @@ export function LoginForm() {
     event.preventDefault();
     const nextErrors: FieldErrors = {};
 
-    if (!isEmail(email)) nextErrors.email = "Enter a valid email address.";
+    if (!isEmail(email.trim())) nextErrors.email = "Enter a valid email address.";
     if (!password.trim()) nextErrors.password = "Enter your password.";
 
     setErrors(nextErrors);
@@ -146,6 +175,7 @@ export function LoginForm() {
             name="email"
             type="email"
             autoComplete="email"
+            placeholder="you@college.edu"
             value={email}
             onChange={handleEmailChange}
             aria-invalid={Boolean(errors.email)}
@@ -158,13 +188,18 @@ export function LoginForm() {
         <div className="login-field">
           <div className="password-label-row">
             <label htmlFor="password">Password</label>
-            <a href="#forgot-password">Forgot password?</a>
+            {mode === "signin" && (
+              <a href="#forgot-password" onClick={(e) => void handleForgotPassword(e)}>
+                {loadingMethod === "reset" ? "Sending…" : "Forgot password?"}
+              </a>
+            )}
           </div>
           <input
             id="password"
             name="password"
             type="password"
             autoComplete={mode === "signin" ? "current-password" : "new-password"}
+            placeholder="Enter your password"
             value={password}
             onChange={handlePasswordChange}
             aria-invalid={Boolean(errors.password)}
@@ -188,7 +223,7 @@ export function LoginForm() {
         </button>
       </form>
 
-      {signupNotice && <p className="student-note" role="status">{signupNotice}</p>}
+      {notice && <p className="student-note" role="status">{notice}</p>}
 
       <div className="login-divider" aria-label="or"><span /> <span className="divider-label">or</span> <span /></div>
 

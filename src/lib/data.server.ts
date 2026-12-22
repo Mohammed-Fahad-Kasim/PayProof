@@ -46,7 +46,7 @@ export async function getReviewQueue(eventId: string): Promise<ReviewQueueRecord
       if (row.screenshot_url) {
         const { data: signedData } = await admin.storage
           .from("payment-screenshots")
-          .createSignedUrl(row.screenshot_url, 3600);
+          .createSignedUrl(row.screenshot_url, 86400);
         signedScreenshotUrl = signedData?.signedUrl ?? null;
       }
       return mapReviewQueueRow(row, signedScreenshotUrl);

@@ -5,16 +5,27 @@ type SharePreviewCardProps = {
   fee: string;
   upiId: string;
   slug: string;
+  baseUrl?: string;
   onCopy: () => void;
   copied: boolean;
 };
 
-export function SharePreviewCard({ name, fee, upiId, slug, onCopy, copied }: SharePreviewCardProps) {
+export function SharePreviewCard({
+  name,
+  fee,
+  upiId,
+  slug,
+  baseUrl,
+  onCopy,
+  copied,
+}: SharePreviewCardProps) {
+  const displayPrefix = baseUrl ? `${baseUrl.replace(/^https?:\/\//, "")}/e/` : "/e/";
+
   return (
     <aside className="share-preview-card" aria-label="Event sharing and student preview">
       <h2>Share this link</h2>
       <div className="share-link-panel">
-        <span>payproof.in/e/{slug || "your-event"}</span>
+        <span>{displayPrefix}{slug || "your-event"}</span>
         <button className="copy-link-button" type="button" onClick={onCopy}>
           {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
           {copied ? "Copied ✓" : "Copy"}
